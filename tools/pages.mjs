@@ -60,9 +60,13 @@ if (process.argv.includes('--serve')) {
     const git = (...a) => execFileSync('git', a, { cwd: out, stdio: 'inherit' })
     fs.rmSync(path.join(out, '.git'), { recursive: true, force: true })
     git('init', '-q', '-b', 'gh-pages')
+    git('remote', 'add', 'origin', repo)
+    // Build on what is already online, fetching only its file list, so a publish uploads just the files that changed.
+    let first = false
+    try { git('fetch', '-q', '--filter=blob:none', '--depth=1', 'origin', 'gh-pages'); git('reset', '-q', '--soft', 'FETCH_HEAD') } catch { first = true }
     git('add', '-A')
     git('commit', '-q', '-m', 'Publish ' + new Date().toISOString().slice(0, 16).replace('T', ' '))
-    git('push', '-f', repo, 'gh-pages')
+    git('push', ...(first ? ['-f'] : []), 'origin', 'gh-pages')
     console.log('Published. It appears at https://mof3x.github.io/Umber-Sienna/ within a few minutes.')
   }
 }
