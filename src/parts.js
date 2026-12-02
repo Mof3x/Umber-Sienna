@@ -49,7 +49,8 @@ function headGap(a, b) {
   return Math.hypot(face, tilt * 0.85)
 }
 export const lightOf = (l) => (!l ? '' : l.range > 0.5 && Math.abs(l.side) > 0.3 ? 'Dramatic' : l.range < 0.3 && Math.abs(l.side) < 0.18 ? 'Flat' : 'Middle')
-export const moodOf = (f) => (!f ? [] : [f.smile > 0.45 && 'Smiling', f.open > 0.35 && 'Mouth open', f.closed > 0.5 && 'Eyes closed', f.frown > 0.45 && 'Frowning', f.smile < 0.2 && f.open < 0.15 && 'Calm'].filter(Boolean))
+// A big smile or closed eyes also lower the brows, so 'Stern' (brows down) needs neither. The face reader sees brows, not a down-turned mouth.
+export const moodOf = (f) => (!f ? [] : [f.smile > 0.45 && 'Smiling', f.open > 0.35 && 'Mouth open', f.closed > 0.55 && (f.smile < 0.5 || f.closed > 0.75) && 'Eyes closed', f.frown > 0.3 && f.smile < 0.12 && f.closed < 0.4 && 'Stern', f.smile < 0.2 && f.open < 0.15 && f.frown < 0.3 && 'Calm'].filter(Boolean))
 export function rankHeads(list, q, { mood = 'Any', light = 'Any' } = {}) {
   return list.filter((h) => (mood === 'Any' || moodOf(h.face).includes(mood)) && (light === 'Any' || lightOf(h.light) === light)).map((h) => {
     const one = headGap(q, h.q), two = headGap(q, FLIP(h.q)), flip = two + 3 < one, d = Math.min(one, flip ? two : one)

@@ -303,9 +303,9 @@ const pages = {
       const run = () => show(rankHeads(all, T.root.quaternion, state2), all.length, 'heads')
       return { run, tools: [
         el('div', { class: 'chips' }, Object.entries(HEAD_VIEWS).map(([n, v]) => btn(n, () => T.set(...v)))),
-        el('div', { class: 'row' }, el('label', { class: 'small', textContent: 'Expression' }), pick(['Any', 'Calm', 'Smiling', 'Mouth open', 'Eyes closed', 'Frowning'], 'Any', (n) => { state2.mood = n; run() })),
+        el('div', { class: 'row' }, el('label', { class: 'small', textContent: 'Expression' }), pick(['Any', 'Calm', 'Smiling', 'Mouth open', 'Eyes closed', 'Stern'], 'Any', (n) => { state2.mood = n; run() })),
         el('div', { class: 'row' }, el('label', { class: 'small', textContent: 'Light' }), pick(['Any', 'Dramatic', 'Middle', 'Flat'], 'Any', (n) => { state2.light = n; run() })),
-        el('div', { class: 'row' }, pick(['Woman', 'Man'], 'Woman', (n) => T.sex(n)), toggle('Locs', false, (v) => T.locs(v))),
+        el('div', { class: 'row' }, el('label', { class: 'small', textContent: '3D head' }), pick(['Woman', 'Man'], 'Woman', (n) => T.sex(n)), toggle('Locs', false, (v) => T.locs(v))),
       ], like: (h) => { T.root.quaternion.copy(h.q); T.render(); run() }, note: (h) => [...moodOf(h.face), lightOf(h.light) && lightOf(h.light) + ' light'].filter(Boolean).join(', ') }
     })
   },
