@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Analyse photos</title>
+<style>body{margin:6px;background:#222;color:#fff;font:14px system-ui;display:grid;grid-template-columns:repeat(8,1fr);gap:6px}figure{margin:0;position:relative;height:196px}canvas{width:100%;height:100%;object-fit:contain}figcaption{position:absolute;left:0;top:0;background:#000;padding:1px 5px;font-weight:700}#log{grid-column:1/-1}</style>
+<div id="log">Analysing…</div>
+<script type="module">
+import { detect, loadImage } from '/src/detect.js'
+const q = new URLSearchParams(location.search)
+if (q.has('cols')) document.body.style.gridTemplateColumns = 'repeat(' + Number(q.get('cols')) + ',1fr)'
+const log = document.getElementById('log')
+const all = q.has('bulk') || q.has('hq') ? [] : (await (await fetch('/api/photos')).json()).filter((p) => p.status === 'keep')
+if (q.has('hq')) {
+  // Read every kept photo again from the large picture.
+  const todo = (await (await fetch('/api/photos')).json()).filter((p) => p.status === 'keep' && !p.pose?.hq && !p.pose?.hqFailed).slice(0, Number(q.get('hq')))
+  for (const [i, p] of todo.entries()) {
+    let r
+    try { r = await detect(await loadImage(p.src)); if (r.none) r = { ...p.pose, hqFailed: 'none' } } catch (e) { r = { ...p.pose, hqFailed: e.message } }
+    await (await fetch('/api/pose', { method: 'POST', body: JSON.stringify({ id: p.id, pose: r }) })).text()
+    log.textContent = (i + 1) + ' of ' + todo.length
+  }
+}
+if (q.has('bulk')) {
+  // New Unsplash photos: analyse the small preview, then keep only clear single figures seen to the knees.
+  const todo = (await (await fetch('/api/photos')).json()).filter((p) => p.from === 'Unsplash' && p.status === 'new' && !p.pose).slice(0, Number(q.get('bulk')) || 9999)
+  let kept = 0, i = 0
+  for (const p of todo) {
+    i++
+    try {
+      const r = await detect(await loadImage(p.thumb), true)
+      await fetch('/api/pose', { method: 'POST', body: JSON.stringify({ id: p.id, pose: r }) })
+      if (r.none) continue
+      const body = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28].map((k) => r.im[k]), xs = body.map((b) => b[0]), ys = body.map((b) => b[1])
+      const span = Math.max(Math.max(...xs) - Math.min(...xs), ((Math.max(...ys) - Math.min(...ys)) * r.h) / r.w) * (r.w / Math.max(r.w, r.h))
+      const inside = body.filter(([x, y]) => x > -0.03 && x < 1.03 && y > -0.03 && y < 1.03).length
+      const knees = (r.im[25][2] + r.im[26][2]) / 2, trunk = Math.min(r.im[11][2], r.im[12][2], r.im[23][2], r.im[24][2])
+      if (r.vis > 0.6 && knees > 0.4 && trunk > 0.7 && inside >= 10 && span > 0.4 && r.people <= 2) { await fetch('/api/review', { method: 'POST', body: JSON.stringify({ id: p.id, status: 'keep' }) }); kept++ }
+    } catch (e) { console.error(p.id, e.message); await fetch('/api/pose', { method: 'POST', body: JSON.stringify({ id: p.id, pose: { none: true, failed: e.message } }) }) }
+    log.textContent = i + ' of ' + todo.length + ', kept ' + kept
+  }
+}
+const bones = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32],[0,11],[0,12]]
+let n = 0, failed = 0
+for (const [i, p] of all.entries()) {
+  if (!q.has('only') && (!p.pose || q.has('again'))) {
+    try {
+      p.pose = await detect(await loadImage(p.src))
+      await fetch('/api/pose', { method: 'POST', body: JSON.stringify({ id: p.id, pose: p.pose }) })
+    } catch (e) { failed++; p.pose = null; console.error(p.id, e.message) }
+  }
+  log.textContent = `${++n} of ${all.length}, ${failed} failed`
+}
+const from = Number(q.get('from') ?? 0), many = Number(q.get('many') ?? 9999)
+if (q.has('draw')) for (const [i, p] of all.filter((p) => !q.has('set') || p.from === q.get('set')).slice(from, from + many).entries()) {
+  let img
+  try { img = await loadImage(p.thumb) } catch { document.body.append(Object.assign(document.createElement('figure'), { textContent: (from + i) + ' will not load' })); continue }
+  const c = document.createElement('canvas'), g = c.getContext('2d')
+  const s = 400 / Math.max(img.naturalWidth, img.naturalHeight)
+  c.width = img.naturalWidth * s; c.height = img.naturalHeight * s
+  g.drawImage(img, 0, 0, c.width, c.height)
+  if (p.pose?.im) for (const [a, b] of bones) {
+    const A = p.pose.im[a], B = p.pose.im[b]
+    g.strokeStyle = Math.min(A[2], B[2]) > 0.5 ? (a % 2 ? '#00e5ff' : '#ffb000') : '#ff3b6b'
+    g.lineWidth = 4; g.beginPath(); g.moveTo(A[0] * c.width, A[1] * c.height); g.lineTo(B[0] * c.width, B[1] * c.height); g.stroke()
+  }
+  const f = document.createElement('figure')
+  f.innerHTML = `<figcaption>${from + i} ${p.pose?.vis ?? 'none'}${p.pose?.turn ? ' ↻' + p.pose.turn : ''}</figcaption>`
+  f.prepend(c); document.body.append(f)
+}
+document.documentElement.dataset.ready = '1'
+</script>
+</html>

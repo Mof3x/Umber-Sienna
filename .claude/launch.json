@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "umber-sienna",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["node_modules/vite/bin/vite.js", "--port", "5180", "--strictPort"],
+      "port": 5180
+    },
+    {
+      "name": "pages-copy",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tools/pages.mjs", "--serve"],
+      "port": 5190
+    }
+  ]
+}
