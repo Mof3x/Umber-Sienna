@@ -1,0 +1,1 @@
+export{r as curlOf,i as describe}from"./parts-8t1NoCnb.js";
