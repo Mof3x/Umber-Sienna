@@ -142,54 +142,66 @@ export async function makeTurner(host, kind, onChange) {
   scene.background = new THREE.Color('#76767a')
   const sun = new THREE.DirectionalLight('#fff4e6', 3.6), rim = new THREE.DirectionalLight('#b9c6ff', 2)
   sun.position.set(-5, 6, 8); rim.position.set(6, 5, -8)
-  scene.add(root, sun, rim, new THREE.HemisphereLight('#dfe6f5', '#9a9590', 2.2))
+  const fillLight = new THREE.HemisphereLight('#dfe6f5', '#9a9590', 2.2)
+  scene.add(root, sun, rim, fillLight)
   const clay = new THREE.MeshPhysicalMaterial({ color: '#4a2d20', roughness: 0.6, sheen: 0.2, sheenRoughness: 0.5, sheenColor: new THREE.Color('#c98a45') }), dark = new THREE.MeshPhysicalMaterial({ color: '#2a1810', roughness: 0.35 })
   const render = () => renderer.render(scene, camera)
   const T = { root, camera, sun, get domElement() { return renderer.domElement }, render, resize() { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); render() }, light(x, y) { sun.position.set(x * 9, y * 9, Math.sqrt(Math.max(0.05, 1 - x * x - y * y)) * 9); render() }, picture: (w = 240) => { const s = renderer.domElement, c = document.createElement('canvas'); c.width = w; c.height = (w * s.height) / s.width; c.getContext('2d').drawImage(s, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.85) } }
 
   if (kind === 'head') {
-    const heads = {}
-    for (const [sex, file] of [['Woman', 'realistic'], ['Man', 'realistic-m']]) {
-      const g = (await loader.loadAsync(`${import.meta.env.BASE_URL}base/${file}.glb`)).scene, hold = new THREE.Group()
-      g.updateMatrixWorld(true)
-      let hb, nb
-      g.traverse((o) => { if (o.isBone && o.name === 'head') hb = o; if (o.isBone && o.name === 'neck') nb = o })
-      const at = hb.getWorldPosition(new THREE.Vector3()), neck = nb.getWorldPosition(new THREE.Vector3())
-      // Only the head and neck are kept; the rest is cut away from the geometry, not hidden.
-      const keep = neck.y - 0.005
-      g.traverse((o) => {
-        if (!o.isMesh) return
-        o.frustumCulled = false
-        o.material = o.name.startsWith('eye') ? dark : clay
-        const geo = o.geometry.clone(), idx = geo.index.array, pos = geo.attributes.position, v = new THREE.Vector3(), out = []
-        const y = new Float32Array(pos.count), x = new Float32Array(pos.count)
-        for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); y[i] = v.y; x[i] = Math.abs(v.x) }
-        for (let i = 0; i < idx.length; i += 3) if ([0, 1, 2].every((k) => y[idx[i + k]] > keep && x[idx[i + k]] < 0.13)) out.push(idx[i], idx[i + 1], idx[i + 2])
-        geo.setIndex(out)
-        o.geometry = geo
-      })
-      g.position.copy(at).negate().add(new THREE.Vector3(0, -0.075, -0.02))
-      hold.add(g)
-      hold.scale.setScalar(10)
-      root.add(hold)
-      heads[sex] = hold
-      hold.visible = sex === 'Woman'
-    }
-    const wig = (await loader.loadAsync(import.meta.env.BASE_URL + 'base/locs.glb')).scene, hair = []
-    wig.traverse((o) => { if (o.isMesh) { Object.assign(o.material, { roughness: 0.85, metalness: 0, side: THREE.DoubleSide }); o.material.color.set('#6a5548') } })
-    for (const h of Object.values(heads)) { const w = wig.clone(); const k = 2.15 / 10.23; w.scale.setScalar(k); w.position.set(-0.06 * k, 0.078 + 0.018, -0.002); h.add(w); hair.push(w) }
+    // ICT FaceKit head (MIT): a scanned face with its own expression shapes; Woman and Man are face shapes of the same mesh.
+    const g = (await loader.loadAsync(import.meta.env.BASE_URL + 'base/head.glb')).scene, hold = new THREE.Group(), parts = []
+    const look = { skin: clay, mouth: new THREE.MeshStandardMaterial({ color: '#3a1713', roughness: 0.7 }), teeth: new THREE.MeshStandardMaterial({ color: '#c9bcab', roughness: 0.45 }), sclera: new THREE.MeshStandardMaterial({ color: '#cfc5bb', roughness: 0.3 }), iris: new THREE.MeshStandardMaterial({ color: '#3a2112', roughness: 0.15 }), pupil: new THREE.MeshStandardMaterial({ color: '#050404', roughness: 0.1 }), lashes: new THREE.MeshStandardMaterial({ color: '#100a07', roughness: 0.8, side: THREE.DoubleSide }) }
+    g.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.material = look[o.material.name] ?? clay; if (o.morphTargetDictionary) parts.push(o) } })
+    g.position.set(0, -0.005, -0.01)
+    hold.add(g)
+    hold.scale.setScalar(10)
+    root.add(hold)
+    const wig = (await loader.loadAsync(import.meta.env.BASE_URL + 'base/locs.glb')).scene
+    wig.traverse((o) => { if (o.isMesh) { Object.assign(o.material, { roughness: 0.85, metalness: 0, side: THREE.DoubleSide }); o.material.color.set('#4a3a30') } })
+    // Fitted to the skull: crown just above the scalp, centred over the back of the head so the fringe clears the brow.
+    wig.scale.setScalar(HEAD_WIG.scale); wig.position.set(0, HEAD_WIG.y, HEAD_WIG.z); wig.rotation.x = HEAD_WIG.tilt
+    // Locs that hang in front of the face are trimmed at the brow (a fringe); side and back locs stay full length.
+    wig.traverse((o) => {
+      if (!o.isMesh) return
+      const idx = o.geometry.index.array, pos = o.geometry.attributes.position, up = new Int32Array(pos.count).map((_, i) => i)
+      const find = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i }
+      for (let i = 0; i < idx.length; i += 3) { const a = find(idx[i]), b = find(idx[i + 1]), c = find(idx[i + 2]); up[b] = a; up[c] = a }
+      const box = new Map(), v = new THREE.Vector3(), Y = new Float32Array(pos.count)
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).multiplyScalar(HEAD_WIG.scale).add(new THREE.Vector3(0, HEAD_WIG.y, HEAD_WIG.z))
+        Y[i] = v.y
+        const r = find(i), b = box.get(r) ?? { lo: 9, z: -9, x: 0, n: 0 }
+        b.lo = Math.min(b.lo, v.y); b.z = Math.max(b.z, v.z); b.x += v.x; b.n++; box.set(r, b)
+      }
+      const drop = (r) => { const b = box.get(r); return b.z > HEAD_WIG.faceZ && b.lo < HEAD_WIG.brow && Math.abs(b.x / b.n) < HEAD_WIG.faceX }
+      const keep = []
+      for (let i = 0; i < idx.length; i += 3) if (!(drop(find(idx[i])) && Math.max(Y[idx[i]], Y[idx[i + 1]], Y[idx[i + 2]]) < HEAD_WIG.brow)) keep.push(idx[i], idx[i + 1], idx[i + 2])
+      o.geometry = o.geometry.clone(); o.geometry.setIndex(keep)
+    })
+    wig.visible = false
+    g.add(wig)
+    const shape = (w) => { for (const o of parts) for (const [k, i] of Object.entries(o.morphTargetDictionary)) if (!['Woman', 'Man'].includes(k)) o.morphTargetInfluences[i] = w[k] ?? 0; render() }
     camera.position.set(0, 0, 13.5)
-    T.sex = (s) => { for (const k in heads) heads[k].visible = k === s; render() }
-    T.locs = (on) => { for (const w of hair) w.visible = on; render() }
-    for (const w of hair) w.visible = false
+    T.sex = (sx) => { for (const o of parts) { const d = o.morphTargetDictionary; o.morphTargetInfluences[d.Woman] = sx === 'Woman' ? 1 : 0; o.morphTargetInfluences[d.Man] = sx === 'Man' ? 1 : 0 } render() }
+    T.locs = (on) => { wig.visible = on; render() }
+    T.face = (name) => shape(FACES[name] ?? {})
+    T.fill = (k) => { fillLight.intensity = 2.2 * k; render() }
+    shape({}); T.sex('Woman')
     T.set = (yaw, pitch, roll) => { root.quaternion.setFromEuler(new THREE.Euler(pitch / DEG, yaw / DEG, roll / DEG, 'YXZ')); render(); onChange() }
   } else {
-    const [g, info] = await Promise.all([loader.loadAsync(import.meta.env.BASE_URL + 'base/hand.glb'), fetch(import.meta.env.BASE_URL + 'base/hand.json').then((r) => r.json())])
-    const model = g.scene, bone = {}, side = info.side[0]
+    // WebXR generic right hand (MIT), skinned by its artist. Joint j of the 21-point hand is where bone JOINT_BONE[j] starts.
+    const model = (await loader.loadAsync(import.meta.env.BASE_URL + 'base/hand.glb')).scene, bone = {}, side = 'R'
     model.updateMatrixWorld(true)
-    model.traverse((o) => { if (o.isBone) bone[o.name] = o; if (o.isMesh) { o.frustumCulled = false; o.material = clay.clone(); o.material.side = THREE.DoubleSide } })
-    const J0 = info.joints.map((p) => new THREE.Vector3(...p)), q0 = {}, mid = J0[9].clone().lerp(J0[0], 0.35)
+    model.traverse((o) => { if (o.isBone) bone[o.name] = o; if (o.isMesh) { o.frustumCulled = false; if (o.geometry.attributes.position.count < 200) o.visible = false; else { o.material = clay.clone(); o.geometry.computeVertexNormals() } } })
+    const F = ['thumb', 'index-finger', 'middle-finger', 'ring-finger', 'pinky-finger']
+    const JOINT_BONE = ['wrist', ...F.flatMap((n, f) => (f ? ['phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip'] : ['metacarpal', 'phalanx-proximal', 'phalanx-distal', 'tip']).map((p) => n + '-' + p))]
+    const jointOf = Object.fromEntries(JOINT_BONE.map((n, j) => [n, j]))
+    const J0 = JOINT_BONE.map((n) => bone[n].getWorldPosition(new THREE.Vector3())), q0 = {}, mid = J0[9].clone().lerp(J0[0], 0.35)
     for (const k in bone) q0[k] = bone[k].getWorldQuaternion(new THREE.Quaternion())
+    // Rest placement of every bone, and of any plain parent, in the model's own frame (the bones may hang flat under one root).
+    const W0 = {}, S0 = {}
+    for (const k in bone) { W0[k] = bone[k].matrixWorld.clone(); S0[k] = new THREE.Vector3().setFromMatrixScale(W0[k]); const p = bone[k].parent; if (p && !p.isBone) W0[p.uuid] = p.matrixWorld.clone() }
     const hold = new THREE.Group()
     hold.add(model)
     model.position.copy(mid).negate()
@@ -230,12 +242,15 @@ export async function makeTurner(host, kind, onChange) {
     }
     const pose = () => {
       const { P, turns } = compute()
+      // Each bone goes to its joint's new place, turned with its own segment (a tip with the segment before it).
+      const want = {}, m = new THREE.Matrix4()
       for (const n in bone) {
-        const j = +n.slice(1), o = bone[n]
-        if (!j) continue
-        const par = o.parent.name.startsWith('h') && +o.parent.name.slice(1) ? turns[+o.parent.name.slice(1)] : new THREE.Quaternion()
-        const want = turns[j].clone().multiply(q0[n]), parent = par.clone().multiply(q0[o.parent.name] ?? new THREE.Quaternion())
-        o.quaternion.copy(parent.invert().multiply(want))
+        const j = jointOf[n], t = j === undefined ? null : turns[j] ?? turns[j - 1]
+        want[n] = new THREE.Matrix4().compose(j === undefined ? new THREE.Vector3().setFromMatrixPosition(W0[n]) : P[j], (t ? t.clone() : new THREE.Quaternion()).multiply(q0[n]), S0[n])
+      }
+      for (const n in bone) {
+        const o = bone[n], up = o.parent.isBone ? want[o.parent.name] : W0[o.parent.uuid]
+        m.copy(up).invert().multiply(want[n]).decompose(o.position, o.quaternion, o.scale)
       }
       J = P
       render()
@@ -298,6 +313,9 @@ export async function makeTurner(host, kind, onChange) {
   T.resize()
   return T
 }
+// Expression shapes for each Expression button (ICT shapes, 0 to 1).
+const FACES = { Smiling: { smile: 0.9, cheeks: 0.55, squint: 0.15 }, 'Mouth open': { jawOpen: 0.5, lowerLip: 0.35, browUp: 0.2 }, 'Eyes closed': { blink: 1 }, Stern: { browDown: 0.85, frown: 0.45, squint: 0.3 } }
+const HEAD_WIG = { scale: 0.205, y: 0.158, z: 0.012, tilt: 0, faceZ: 0.06, brow: 0.078, faceX: 0.07 }
 export const HEAD_VIEWS = { Front: [0, 0, 0], '¾ left': [-40, 0, 0], '¾ right': [40, 0, 0], 'Profile left': [-88, 0, 0], 'Profile right': [88, 0, 0], 'Looking up': [0, -32, 0], 'Looking down': [0, 32, 0], '¾ up': [38, -24, 0], '¾ down': [38, 24, 0], Tilted: [0, 0, 22], Back: [180, 0, 0] }
 export const HAND_POSES = {
   Open: [[0, 0, 0, 0, 0], 0.8, 0], Relaxed: [[0.25, 0.22, 0.28, 0.32, 0.36], 0.1, 0.2], Fist: [[0.9, 1, 1, 1, 1], 0, 0.9], Point: [[0.75, 0, 1, 1, 1], 0, 0.8], Peace: [[0.8, 0, 0, 1, 1], 1, 0.9],

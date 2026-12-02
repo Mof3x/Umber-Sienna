@@ -76,3 +76,5 @@ a { color:var(--mauve) } #over a, .card a { color:#e3b8d6 }
 input[type=range] { accent-color:var(--on) }
 summary { color:var(--mauve) }
 .panel { border:1px solid var(--line) }
+.turner { position:relative } .sunpad { position:absolute; right:10px; top:10px; width:72px; height:72px; border-radius:50%; border:1.5px solid var(--mauve); background:#0003; touch-action:none; cursor:grab; z-index:2 }
+.sunpad i { position:absolute; width:18px; height:18px; margin:-9px; border-radius:50%; background:#e3b8d6; box-shadow:0 0 10px #c89ab9; pointer-events:none }

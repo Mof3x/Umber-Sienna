@@ -124,7 +124,7 @@ const search = when(() => {
 }, 90)
 function setQuery(q, label) {
   query = q
-  if (tab !== 'Find') go('Find')
+  if (tab !== 'Pose') go('Pose')
   $('what').textContent = label ?? 'Matching your figure'
   $('back').hidden = q.kind === 'figure'
   search()
@@ -174,7 +174,7 @@ function viewer(p, { A, hit } = {}) {
       p.pose?.lm && btn('Skeleton is wrong', () => { state.badPose.push(p.id); persist(); reindex(); closeOver(); search(); toast('Removed from search. Undo in Review.') }),
       p.pose?.lm && btn('More like this', () => { closeOver(); setQuery({ kind: 'photo', D: fromPose(p.pose), id: p.id }, 'More like the chosen photo') }),
       p.pose?.lm && btn('Pose figure like this', () => { closeOver(); poseLike(p.pose.lm) }),
-      btn('Pin beside figure', () => { closeOver(); pinned = p; go('Find') }), btn('Save to board', () => saveTo({ type: 'photo', id: p.id }))),
+      btn('Pin beside figure', () => { closeOver(); pinned = p; go('Pose') }), btn('Save to board', () => saveTo({ type: 'photo', id: p.id }))),
     box,
     A && hit ? el('div', { class: 'bar' }, el('b', { textContent: 'How close is it?' }), rateRow(A, hit, search)) : '',
     hit?.alike?.length ? el('div', { class: 'bar' }, el('span', { class: 'small', textContent: 'Nearly the same:' }), hit.alike.slice(0, 8).map((q) => btn('', () => viewer(q), { style: `width:54px;height:54px;padding:0;border-radius:9px;background:center/cover url("${q.thumb}")`, 'aria-label': 'Similar photo' }))) : '',
@@ -198,7 +198,7 @@ async function saveTo(item) {
   document.body.append(box)
 }
 const figureItem = () => ({ type: 'figure', pose: pack(stage.pose), sex: stage.sex, eye: stage.eye(), pic: stage.picture(240, 'image/jpeg') })
-const openFigure = (i) => { stage.setSex(i.sex ?? 'Woman'); stage.setPose(unpack(i.pose)); stage.setEye(i.eye); go('Find'); setQuery({ kind: 'figure' }) }
+const openFigure = (i) => { stage.setSex(i.sex ?? 'Woman'); stage.setPose(unpack(i.pose)); stage.setEye(i.eye); go('Pose'); setQuery({ kind: 'figure' }) }
 const download = (url, name) => el('a', { href: url, download: name }).click()
 
 // ---- flat joint editor, for sketches and stick figures
@@ -228,9 +228,9 @@ const fromDetected = (im) => Object.fromEntries(Object.keys(STICK).map((k) => [k
 
 // ---- tabs
 const pages = {
-  Find(side) {
+  Pose(side) {
     const how = el('div'), methods = {
-      Pose: () => [el('p', { class: 'soft small', textContent: 'Drag a joint to move it, or tap it for sliders. Drag the hips down to squat; feet stay planted. Drag a knee or elbow to bend it.' })],
+      Figure: () => [el('p', { class: 'soft small', textContent: 'Drag a joint to move it, or tap it for sliders. Drag the hips down to squat; feet stay planted. Drag a knee or elbow to bend it.' })],
       Starters: () => {
         const groups = ['All', ...new Set(STARTERS.map((s) => s[1]))], row = el('div', { class: 'chips' })
         const fill = (g) => row.replaceChildren(...STARTERS.filter((s) => g === 'All' || s[1] === g).map((s) => btn(s[0], () => { stage.setPose(starter(s[0]), true, true); stage.view('¾'); setQuery({ kind: 'figure' }) })), ...(g === 'All' ? state.starters.map((s) => btn('★ ' + s.name, () => openFigure(s))) : []))
@@ -278,8 +278,8 @@ const pages = {
     }
     const cam = el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: opts.cam, 'aria-label': 'Pose or camera', oninput: (e) => { opts.cam = +e.target.value; search() } })
     side.append(
-      el('div', { class: 'chips' }, pick(Object.keys(methods), 'Pose', (n) => { how.replaceChildren(...methods[n]().filter(Boolean)); if (n === 'Pose' || n === 'Starters') setQuery({ kind: 'figure' }) })), how,
-      !pinned ? '' : el('div', { class: 'panel' }, el('div', { class: 'row' }, el('b', { textContent: 'Pinned' }), btn('Open', () => viewer(pinned)), btn('Unpin', () => { pinned = null; go('Find') })), el('img', { class: 'big', src: pinned.src, alt: pinned.words || 'Pinned reference' }), el('div', { class: 'small' }, creditLine(pinned))),
+      el('div', { class: 'chips' }, pick(Object.keys(methods), 'Figure', (n) => { how.replaceChildren(...methods[n]().filter(Boolean)); if (n === 'Figure' || n === 'Starters') setQuery({ kind: 'figure' }) })), how,
+      !pinned ? '' : el('div', { class: 'panel' }, el('div', { class: 'row' }, el('b', { textContent: 'Pinned' }), btn('Open', () => viewer(pinned)), btn('Unpin', () => { pinned = null; go('Pose') })), el('img', { class: 'big', src: pinned.src, alt: pinned.words || 'Pinned reference' }), el('div', { class: 'small' }, creditLine(pinned))),
       el('div', { class: 'row' }, el('b', { id: 'what', textContent: 'Matching your figure' }), btn('Back to figure', () => setQuery({ kind: 'figure' }), { id: 'back', hidden: true })),
       el('details', { class: 'small' }, el('summary', { textContent: 'Match settings', style: 'min-height:44px;display:flex;align-items:center;cursor:pointer' }),
         el('div', { class: 'row' }, el('label', { textContent: 'Pose only' }), cam, el('label', { textContent: 'Same view' })),
@@ -293,18 +293,21 @@ const pages = {
       el('div', { id: 'count', class: 'soft small' }), el('div', { id: 'results', class: 'grid' }))
     // Photo options live inside Match settings, so results sit higher on a tablet.
     { const det = side.querySelector('details'); side.querySelectorAll('.opt').forEach((r) => det.append(r)) }
-    how.replaceChildren(...methods.Pose())
+    how.replaceChildren(...methods.Figure())
     query = { kind: 'figure' }
     search()
   },
   Heads(side) {
     partPage(side, 'head', (T, show, state2) => {
       const all = readHeads(photos)
+      // Light pad on the model; the Light buttons also set matching light.
+      const pad = sunPad((x, y) => T.light(x, y))
+      T.domElement.parentNode.append(pad.el)
       const run = () => show(rankHeads(all, T.root.quaternion, state2), all.length, 'heads')
       return { run, tools: [
         el('div', { class: 'chips' }, Object.entries(HEAD_VIEWS).map(([n, v]) => btn(n, () => T.set(...v)))),
-        el('div', { class: 'row' }, el('label', { class: 'small', textContent: 'Expression' }), pick(['Any', 'Calm', 'Smiling', 'Mouth open', 'Eyes closed', 'Stern'], 'Any', (n) => { state2.mood = n; run() })),
-        el('div', { class: 'row' }, el('label', { class: 'small', textContent: 'Light' }), pick(['Any', 'Dramatic', 'Middle', 'Flat'], 'Any', (n) => { state2.light = n; run() })),
+        el('div', { class: 'row' }, el('label', { class: 'small', textContent: 'Expression' }), pick(['Any', 'Calm', 'Smiling', 'Mouth open', 'Eyes closed', 'Stern'], 'Any', (n) => { state2.mood = n; T.face(n); run() })),
+        el('div', { class: 'row' }, el('label', { class: 'small', textContent: 'Light' }), pick(['Any', 'Dramatic', 'Middle', 'Flat'], 'Any', (n) => { state2.light = n; const [x, y, k] = LIGHTS[n]; pad.set(x, y); T.fill(k); run() })),
         el('div', { class: 'row' }, el('label', { class: 'small', textContent: '3D head' }), pick(['Woman', 'Man'], 'Woman', (n) => T.sex(n)), toggle('Locs', false, (v) => T.locs(v))),
       ], like: (h) => { T.root.quaternion.copy(h.q); T.render(); run() }, note: (h) => [...moodOf(h.face), lightOf(h.light) && lightOf(h.light) + ' light'].filter(Boolean).join(', ') }
     })
@@ -405,6 +408,16 @@ const pages = {
 }
 // ---- shared by Heads and Hands
 const turners = {}
+const LIGHTS = { Any: [-0.45, 0.55, 1], Dramatic: [-0.9, 0.3, 0.3], Middle: [-0.55, 0.45, 0.75], Flat: [0, 0.2, 1.35] }
+function sunPad(move) {
+  const dot = el('i'), pad = el('div', { class: 'sunpad', role: 'slider', tabindex: 0, 'aria-label': 'Light direction' }, dot)
+  const set = (x, y) => { const r = Math.hypot(x, y); if (r > 1) { x /= r; y /= r } dot.style.left = 50 + x * 50 + '%'; dot.style.top = 50 - y * 50 + '%'; move(x, y) }
+  const at = (e) => { const b = pad.getBoundingClientRect(); set(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2) }
+  pad.addEventListener('pointerdown', (e) => { pad.setPointerCapture(e.pointerId); at(e) })
+  pad.addEventListener('pointermove', (e) => { if (pad.hasPointerCapture(e.pointerId)) at(e) })
+  set(-0.45, 0.55)
+  return { el: pad, set }
+}
 async function partPage(side, kind, build) {
   const hold = el('div', { class: 'turner' }), info = el('p', { class: 'soft small', textContent: 'Loading…' }), grid2 = el('div', { class: 'grid' }), tools = el('div')
   side.append(el('div', { class: 'split' }, el('div', { class: 'left' }, hold, tools), el('div', {}, info, grid2)))
@@ -488,7 +501,7 @@ function go(n) {
   pages[n]($('side'))
   $('side').scrollTop = 0
 }
-$('tabs').append(...Object.keys(pages).filter((n) => !(PAGES && n === 'Review')).map((n) => btn(n, () => { if (n === 'Find') opts.words = ''; go(n) })))
+$('tabs').append(...Object.keys(pages).filter((n) => !(PAGES && n === 'Review')).map((n) => btn(n, () => { if (n === 'Pose') opts.words = ''; go(n) })))
 $('theme').onclick = () => { state.theme = state.theme === 'night' ? 'day' : 'night'; document.documentElement.dataset.theme = state.theme; persist() }
 
 // ---- practice session
@@ -588,7 +601,7 @@ const ask = new URLSearchParams(location.search)
 if (state.sex === 'Man') stage.setSex('Man')
 if (ask.get('sex')) stage.setSex(ask.get('sex'))
 live = true
-go(pages[ask.get('tab')] ? ask.get('tab') : 'Find')
+go(pages[ask.get('tab')] ? ask.get('tab') : 'Pose')
 if (location.hash.startsWith('#p=')) try { const d = JSON.parse(atob(location.hash.slice(3))); stage.setSex(d.sex ?? 'Woman'); stage.setPose(unpack(d.pose)); stage.setEye(d.eye) } catch { toast('That pose link is damaged') }
 if (ask.get('pose')) { const s = STARTERS.find((x) => x[0] === ask.get('pose')); if (s) { stage.setPose(starter(s[0]), true, true); stage.view(ask.get('view') ?? '¾') } }
 if (ask.get('body')) stage.model(ask.get('body'))
