@@ -53,7 +53,7 @@ if (process.argv.includes('--serve')) {
   for (const f of ['african.glb']) fs.rmSync(path.join(out, 'base', f), { force: true }) // licence does not allow sharing the file
   fs.writeFileSync(path.join(out, 'photos.json'), JSON.stringify(kept))
   fs.writeFileSync(path.join(out, '.nojekyll'), '')
-  const size = (d) => fs.readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? size(path.join(d, e.name)) : fs.statSync(path.join(d, e.name)).size), 0)
+  const size = (d) => fs.readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.name === '.git' ? 0 : e.isDirectory() ? size(path.join(d, e.name)) : fs.statSync(path.join(d, e.name)).size), 0)
   console.log(`${kept.length} kept photos, ${(size(out) / 1e6).toFixed(0)} MB in dist-pages`)
 
   if (process.argv.includes('--push')) {
