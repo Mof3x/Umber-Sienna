@@ -45,8 +45,9 @@ const when = (fn, ms) => { let t; return () => { clearTimeout(t); t = setTimeout
 
 // ---- data
 let photos = await call('GET', 'photos')
-const state = { learn: { body: 'All', fit: 'All' }, people: 'Black subjects', boards: [], marks: {}, starters: [], ratings: [], badPose: [], theme: 'night', tone: 'Colour', ...(await call('GET', 'state')) }
+const state = { draw: { body: 'All', fit: 'All' }, people: 'Black subjects', boards: [], marks: {}, starters: [], ratings: [], badPose: [], theme: 'night', tone: 'Colour', ...(await call('GET', 'state')) }
 const persist = when(() => call('PUT', 'state', state).catch((e) => toast('Not saved: ' + e.message)), 400)
+delete state.learn // the filters' first home, now in Practice
 document.documentElement.dataset.theme = state.theme
 document.body.classList.toggle('mono', state.tone === 'B&W')
 let index = [], copies = 0, learned = learn(state.ratings)
@@ -335,28 +336,23 @@ const pages = {
   },
   Practice(side) {
     const set = { secs: 60, count: 10, from: 'All photos', mode: 'Normal' }
-    const num = (k, list) => el('div', { class: 'chips' }, pick(list.map(String), String(set[k]), (n) => (set[k] = +n)))
+    const have = el('p', { class: 'soft small', role: 'status' }), f = state.draw
+    const count = () => {
+      const n = practicePool(set).length, what = set.from === '3D poses' || set.mode === 'Silhouette' ? '3D poses. Framing and clothing only apply to photos' : set.from.startsWith('Board: ') ? 'to draw from on this board' : 'photos to draw from'
+      have.textContent = !n ? 'Nothing matches these choices.' : `${n} ${what}.` + (n < set.count ? ` The session will have ${n}.` : '')
+    }
+    const num = (k, list) => el('div', { class: 'chips' }, pick(list.map(String), String(set[k]), (n) => { set[k] = +n; count() }))
     side.append(el('h2', { textContent: 'Timed practice' }), el('p', { class: 'soft', textContent: 'Draw wherever you like. Poses you mark hard come back sooner.' }),
       el('h3', { textContent: 'Seconds each' }), num('secs', [30, 60, 120, 300, 600]), el('h3', { textContent: 'How many' }), num('count', [5, 10, 20, 30]),
-      el('h3', { textContent: 'Draw from' }), el('div', { class: 'chips' }, pick(['All photos', 'Like my figure', 'Hard for me', 'Difficult poses', '3D poses', ...state.boards.map((b) => 'Board: ' + b.name)], set.from, (n) => (set.from = n))),
-      el('h3', { textContent: 'Mode' }), el('div', { class: 'chips' }, pick(['Normal', 'Memory', 'Silhouette'], set.mode, (n) => (set.mode = n))),
+      el('h3', { textContent: 'Draw from' }), el('div', { class: 'chips' }, pick(['All photos', 'Like my figure', 'Hard for me', 'Difficult poses', '3D poses', ...state.boards.map((b) => 'Board: ' + b.name)], set.from, (n) => { set.from = n; count() })),
+      el('h3', { textContent: 'Framing' }), el('div', { class: 'chips' }, pick(['All', 'Full body', 'Cut off'], f.body, (n) => { f.body = n; persist(); count() })),
+      el('h3', { textContent: 'Clothing' }), el('div', { class: 'chips' }, pick(['All', 'Fitted or minimal'], f.fit, (n) => { f.fit = n; persist(); count() })), have,
+      el('h3', { textContent: 'Mode' }), el('div', { class: 'chips' }, pick(['Normal', 'Memory', 'Silhouette'], set.mode, (n) => { set.mode = n; count() })),
       el('p', { class: 'soft small', textContent: 'Memory hides the reference for the second half. Silhouette shows 3D poses in black.' }),
       btn('Start', () => practice(set), { class: 'main' }))
+    count()
   },
   Learn(side) {
-    // Which photos the lessons show: whole figures or crops, and clothing that shows the body's shape for anatomy.
-    const f = state.learn, counts = el('p', { class: 'soft small' })
-    const count = () => {
-      const mine = index.filter(({ p }) => state.people === 'Everyone' || !p.other), n = (fn) => mine.filter(fn).length
-      counts.textContent = `${n((x) => x.full)} full body, ${n((x) => !x.full)} cut off. ${n((x) => isFitted(x.p))} in fitted or minimal clothing, ${n((x) => x.full && isFitted(x.p))} of them full body.`
-    }
-    const apply = () => { opts.body = f.body; opts.fit = f.fit }
-    side.append(el('div', { class: 'panel' }, el('h2', { textContent: 'Lesson photos' }),
-      el('div', { class: 'row' }, el('label', { class: 'small', textContent: 'Framing' }), pick(['All', 'Full body', 'Cut off'], f.body, (n) => { f.body = n; persist() })),
-      el('div', { class: 'row' }, el('label', { class: 'small', textContent: 'Clothing' }), pick(['All', 'Fitted or minimal'], f.fit, (n) => { f.fit = n; persist() })),
-      counts, el('p', { class: 'soft small', textContent: 'Bare skin is read from each colour photo; fitted clothes are guessed from its description. Open a photo and use Shows body shape to correct either.' }),
-      btn('Show these photos', () => { apply(); opts.words = ''; setQuery({ kind: 'figure' }, 'Lesson photos matching your figure') })))
-    count()
     for (const [title, about, steps, words] of LESSONS) {
       const body = el('div', { hidden: true })
       let i = 0
@@ -366,7 +362,7 @@ const pages = {
         for (const k of ['gesture', 'tilt', 'balance']) stage.look(k, s.look.includes(k))
         stage.setPose(starter(s.pose), true, true); if (s.sun) stage.sun(...s.sun)
         stage.view(s.view)
-        body.replaceChildren(el('h3', { textContent: `${i + 1} of ${steps.length}: ${h}` }), el('p', { textContent: t }), el('div', { class: 'row' }, btn('Previous', () => { i--; show() }, { disabled: i === 0 }), i < steps.length - 1 ? btn('Next', () => { i++; show() }, { class: 'main' }) : [btn('See it in photos', () => { apply(); opts.words = words; setQuery({ kind: 'figure' }, `Matching “${words}” and your figure`) }, { class: 'main' }), btn('Practice it', () => go('Practice'))]))
+        body.replaceChildren(el('h3', { textContent: `${i + 1} of ${steps.length}: ${h}` }), el('p', { textContent: t }), el('div', { class: 'row' }, btn('Previous', () => { i--; show() }, { disabled: i === 0 }), i < steps.length - 1 ? btn('Next', () => { i++; show() }, { class: 'main' }) : [btn('See it in photos', () => { opts.words = words; setQuery({ kind: 'figure' }, `Matching “${words}” and your figure`) }, { class: 'main' }), btn('Practice it', () => go('Practice'))]))
       }
       side.append(el('div', { class: 'panel' }, el('h2', { textContent: title }), el('p', { class: 'soft', textContent: about }), btn('Open lesson', (e) => { body.hidden = !body.hidden; e.currentTarget.textContent = body.hidden ? 'Open lesson' : 'Close lesson'; if (!body.hidden) show() }), body))
     }
@@ -521,14 +517,25 @@ $('tabs').append(...Object.keys(pages).filter((n) => !(PAGES && n === 'Review'))
 $('theme').onclick = () => { state.theme = state.theme === 'night' ? 'day' : 'night'; document.documentElement.dataset.theme = state.theme; persist() }
 
 // ---- practice session
-async function practice(set) {
-  let pool
+// What a session can draw from: the chosen source, narrowed by framing and by clothing that shows the body's shape.
+function practicePool(set) {
+  if (set.from === '3D poses' || set.mode === 'Silhouette') return STARTERS.map((s) => ({ key: '3d:' + s[0], pose: s[0] }))
+  const { body, fit } = state.draw
+  const suits = (p, full) => (body === 'All' || full === (body === 'Full body')) && (fit === 'All' || isFitted(p))
   const board = set.from.startsWith('Board: ') && state.boards.find((b) => 'Board: ' + b.name === set.from)
-  if (set.from === '3D poses' || set.mode === 'Silhouette') pool = STARTERS.map((s) => ({ key: '3d:' + s[0], pose: s[0] }))
-  else if (board) pool = board.items.map((i) => (i.type === 'photo' ? { key: i.id, p: photos.find((x) => x.id === i.id) } : { key: i.key, fig: i })).filter((x) => x.p || x.fig)
-  else if (set.from === 'Like my figure') { query = { kind: 'figure' }; pool = rank().list.slice(0, Math.max(12, set.count)).map((x) => ({ key: x.p.id, p: x.p })) }
-  else pool = index.filter(({ p }) => (set.from === 'Hard for me' ? state.marks[p.id] === 'hard' : set.from === 'Difficult poses' ? p.hard || /lying|sport|capoeira|angles/.test(p.group) : true)).map(({ p }) => ({ key: p.id, p }))
-  if (!pool.length) return toast('Nothing there yet')
+  if (board) return board.items.map((i) => (i.type === 'photo' ? { key: i.id, p: photos.find((x) => x.id === i.id) } : { key: i.key, fig: i })).filter((x) => x.fig || (x.p && suits(x.p, x.p.pose?.im ? isFull(x.p.pose.im) : null)))
+  if (set.from === 'Like my figure') {
+    // Practice's own filters stand in for the ones in Pose, then those are put back.
+    const was = { body: opts.body, fit: opts.fit }
+    query = { kind: 'figure' }
+    Object.assign(opts, { body, fit })
+    try { return rank().list.slice(0, Math.max(12, set.count)).map((x) => ({ key: x.p.id, p: x.p })) } finally { Object.assign(opts, was) }
+  }
+  return index.filter(({ p, full }) => suits(p, full) && (set.from === 'Hard for me' ? state.marks[p.id] === 'hard' : set.from === 'Difficult poses' ? p.hard || /lying|sport|capoeira|angles/.test(p.group) : true)).map(({ p }) => ({ key: p.id, p }))
+}
+async function practice(set) {
+  const pool = practicePool(set)
+  if (!pool.length) return toast('Nothing matches these choices')
   const weight = { hard: 0.35, easy: 1.6 }
   const list = pool.map((x) => [Math.random() * (weight[state.marks[x.key]] ?? 1), x]).sort((a, b) => a[0] - b[0]).slice(0, set.count).map((x) => x[1])
   let wake = null
