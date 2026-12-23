@@ -64,3 +64,9 @@ export function group(items, sameDirections) {
   return [...sets.values()].map((s) => { s.sort((a, b) => b.p.pose.trust - a.p.pose.trust); const [first, ...rest] = s; first.alike = rest.map((x) => x.p); return first })
 }
 export const isMono = (p) => (p.vit?.tint ?? 99) < 7
+// Clothing that shows the body's shape: swimwear, leotards, fitted sportswear, bare torso.
+// Your mark wins; then the clothing reader (tools/read-clothing.py) for bare skin; then the photo's words for fitted clothes,
+// which the reader cannot see. Black and white photos fool the skin reading, so only the words count there.
+const FITTED = /swim|bikini|leotard|bodysuit|unitard|shirtless|topless|bare.?chest|sports bra|leggings|tights|lycra|spandex|gymnast|ballet|bodybuild|muscle|yoga|stretching|sprint|long jump|track and field|athlet|wrestl|boxer|boxing/i
+export const isBare = (p) => { const c = p.cloth; return !!c && !c.none && !isMono(p) && (c.skin >= 0.55 || c.torso >= 0.6) }
+export const isFitted = (p) => p.fit ?? (isBare(p) || FITTED.test(`${p.words ?? ''} ${p.group ?? ''}`))

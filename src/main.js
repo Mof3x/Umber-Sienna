@@ -1,7 +1,7 @@
 import { makeStage } from './stage.js'
 import { AREAS, LM, STARTERS, isFull, makePose, pack, poseFromLandmarks, unpack } from './pose.js'
 import { PARTS, compare, explain, fromFigure, fromJoints2D, fromPose, grade, rarity, twins, weigh } from './match.js'
-import { combine, group, isMono } from './library.js'
+import { combine, group, isFitted, isMono } from './library.js'
 import { LEVELS, find as ratingOf, learn, multipliers, nudges, rate, report } from './ratings.js'
 import { HAND_POSES, HEAD_VIEWS, lightOf, makeTurner, moodOf, rankHands, rankHeads, readHands, readHeads } from './parts.js'
 import { LESSONS } from './lessons.js'
@@ -31,6 +31,7 @@ async function onDevice(method, path, body) {
   if (path === 'review') p.status = body.status
   else if (path === 'subject') p.other = body.other
   else if (path === 'pose') p.pose = body.pose
+  else if (path === 'clothing') p.fit = body.fit
   mine(m)
   return { ok: true }
 }
@@ -44,7 +45,7 @@ const when = (fn, ms) => { let t; return () => { clearTimeout(t); t = setTimeout
 
 // ---- data
 let photos = await call('GET', 'photos')
-const state = { people: 'Black subjects', boards: [], marks: {}, starters: [], ratings: [], badPose: [], theme: 'night', tone: 'Colour', ...(await call('GET', 'state')) }
+const state = { learn: { body: 'All', fit: 'All' }, people: 'Black subjects', boards: [], marks: {}, starters: [], ratings: [], badPose: [], theme: 'night', tone: 'Colour', ...(await call('GET', 'state')) }
 const persist = when(() => call('PUT', 'state', state).catch((e) => toast('Not saved: ' + e.message)), 400)
 document.documentElement.dataset.theme = state.theme
 document.body.classList.toggle('mono', state.tone === 'B&W')
@@ -63,10 +64,10 @@ const stage = await makeStage($('stage'), () => { if (live && query.kind === 'fi
 const starter = (n) => makePose(stage.rest, STARTERS.find((s) => s[0] === n)[3])
 
 // ---- search
-const opts = { words: '', cam: 1, source: 'All', body: 'All', tone: 'All', weights: Object.fromEntries(Object.keys(AREAS).map((k) => [k, 1])) }
+const opts = { words: '', cam: 1, source: 'All', body: 'All', fit: 'All', tone: 'All', weights: Object.fromEntries(Object.keys(AREAS).map((k) => [k, 1])) }
 function rank() {
   const words = opts.words.toLowerCase().split(/\s+/).filter((w) => w.length > 2)
-  let pool = index.filter(({ p, full }) => (state.people === 'Everyone' || !p.other) && (opts.source === 'All' || p.from === opts.source) && (opts.body === 'All' || full === (opts.body === 'Full body')) && (opts.tone === 'All' || isMono(p) === (opts.tone === 'B&W photos')))
+  let pool = index.filter(({ p, full }) => (state.people === 'Everyone' || !p.other) && (opts.source === 'All' || p.from === opts.source) && (opts.body === 'All' || full === (opts.body === 'Full body')) && (opts.fit === 'All' || isFitted(p)) && (opts.tone === 'All' || isMono(p) === (opts.tone === 'B&W photos')))
   if (words.length) {
     const hit = pool.filter(({ p }) => words.some((w) => (p.words + ' ' + p.group).toLowerCase().includes(w.replace(/(ing|s)$/, ''))))
     if (hit.length) pool = hit
@@ -171,6 +172,7 @@ function viewer(p, { A, hit } = {}) {
     el('div', { class: 'bar' }, btn('Close', () => closeOver(), { class: 'main' }),
       toggle('Flip', f.flip, (v) => { f.flip = v; paint() }), toggle('Grid', false, (v) => box.classList.toggle('lines', v)), toggle('Gray', false, (v) => { f.gray = v; paint() }), toggle('Values', false, (v) => { f.values = v; paint() }),
       btn(p.other ? 'Mark as Black subject' : 'Not a Black subject', async () => { p.other = !p.other; await call('POST', 'subject', { id: p.id, other: p.other }).catch((e) => toast(e.message)); closeOver(); reindex(); search(); toast(p.other ? 'Hidden unless showing everyone' : 'Shown by default') }),
+      toggle('Shows body shape', isFitted(p), async (v) => { p.fit = v; await call('POST', 'clothing', { id: p.id, fit: v }).catch((e) => toast(e.message)); search(); toast(v ? 'Counted as fitted or minimal clothing' : 'Counted as loose clothing') }),
       p.pose?.lm && btn('Skeleton is wrong', () => { state.badPose.push(p.id); persist(); reindex(); closeOver(); search(); toast('Removed from search. Undo in Review.') }),
       p.pose?.lm && btn('More like this', () => { closeOver(); setQuery({ kind: 'photo', D: fromPose(p.pose), id: p.id }, 'More like the chosen photo') }),
       p.pose?.lm && btn('Pose figure like this', () => { closeOver(); poseLike(p.pose.lm) }),
@@ -285,7 +287,8 @@ const pages = {
         el('div', { class: 'row' }, el('label', { textContent: 'Pose only' }), cam, el('label', { textContent: 'Same view' })),
         el('div', { class: 'row' }, Object.entries(AREAS).map(([k, t]) => { const names = ['any', 'normal', 'locked'], vals = [0, 1, 3]; let i = vals.indexOf(opts.weights[k]); const b = btn('', () => { i = (i + 1) % 3; opts.weights[k] = vals[i]; b.textContent = `${t}: ${names[i]}`; search() }); b.textContent = `${t}: ${names[i]}`; return b })),
         el('div', { class: 'row' }, pick(['All', ...new Set(photos.filter((p) => p.status === 'keep').map((p) => p.from))], opts.source, (n) => { opts.source = n; search() })),
-        el('div', { class: 'row' }, pick(['All', 'Full body', 'Upper body'], opts.body, (n) => { opts.body = n; search() }))),
+        el('div', { class: 'row' }, pick(['All', 'Full body', 'Cut off'], opts.body, (n) => { opts.body = n; search() })),
+        el('div', { class: 'row' }, pick(['All', 'Fitted or minimal'], opts.fit, (n) => { opts.fit = n; search() }))),
       el('div', { class: 'row opt' }, el('label', { class: 'small', textContent: 'Show in' }), pick(['Colour', 'B&W'], state.tone, (n) => { state.tone = n; document.body.classList.toggle('mono', n === 'B&W'); persist() })),
       el('div', { class: 'row opt' }, el('label', { class: 'small', textContent: 'People' }), pick(['Black subjects', 'Everyone'], state.people, (n) => { state.people = n; persist(); search() })),
       el('div', { class: 'row opt' }, el('label', { class: 'small', textContent: 'Photos' }), pick(['All', 'Colour photos', 'B&W photos'], opts.tone, (n) => { opts.tone = n; search() })),
@@ -341,6 +344,19 @@ const pages = {
       btn('Start', () => practice(set), { class: 'main' }))
   },
   Learn(side) {
+    // Which photos the lessons show: whole figures or crops, and clothing that shows the body's shape for anatomy.
+    const f = state.learn, counts = el('p', { class: 'soft small' })
+    const count = () => {
+      const mine = index.filter(({ p }) => state.people === 'Everyone' || !p.other), n = (fn) => mine.filter(fn).length
+      counts.textContent = `${n((x) => x.full)} full body, ${n((x) => !x.full)} cut off. ${n((x) => isFitted(x.p))} in fitted or minimal clothing, ${n((x) => x.full && isFitted(x.p))} of them full body.`
+    }
+    const apply = () => { opts.body = f.body; opts.fit = f.fit }
+    side.append(el('div', { class: 'panel' }, el('h2', { textContent: 'Lesson photos' }),
+      el('div', { class: 'row' }, el('label', { class: 'small', textContent: 'Framing' }), pick(['All', 'Full body', 'Cut off'], f.body, (n) => { f.body = n; persist() })),
+      el('div', { class: 'row' }, el('label', { class: 'small', textContent: 'Clothing' }), pick(['All', 'Fitted or minimal'], f.fit, (n) => { f.fit = n; persist() })),
+      counts, el('p', { class: 'soft small', textContent: 'Bare skin is read from each colour photo; fitted clothes are guessed from its description. Open a photo and use Shows body shape to correct either.' }),
+      btn('Show these photos', () => { apply(); opts.words = ''; setQuery({ kind: 'figure' }, 'Lesson photos matching your figure') })))
+    count()
     for (const [title, about, steps, words] of LESSONS) {
       const body = el('div', { hidden: true })
       let i = 0
@@ -350,7 +366,7 @@ const pages = {
         for (const k of ['gesture', 'tilt', 'balance']) stage.look(k, s.look.includes(k))
         stage.setPose(starter(s.pose), true, true); if (s.sun) stage.sun(...s.sun)
         stage.view(s.view)
-        body.replaceChildren(el('h3', { textContent: `${i + 1} of ${steps.length}: ${h}` }), el('p', { textContent: t }), el('div', { class: 'row' }, btn('Previous', () => { i--; show() }, { disabled: i === 0 }), i < steps.length - 1 ? btn('Next', () => { i++; show() }, { class: 'main' }) : [btn('See it in photos', () => { opts.words = words; setQuery({ kind: 'figure' }, `Matching “${words}” and your figure`) }, { class: 'main' }), btn('Practice it', () => go('Practice'))]))
+        body.replaceChildren(el('h3', { textContent: `${i + 1} of ${steps.length}: ${h}` }), el('p', { textContent: t }), el('div', { class: 'row' }, btn('Previous', () => { i--; show() }, { disabled: i === 0 }), i < steps.length - 1 ? btn('Next', () => { i++; show() }, { class: 'main' }) : [btn('See it in photos', () => { apply(); opts.words = words; setQuery({ kind: 'figure' }, `Matching “${words}” and your figure`) }, { class: 'main' }), btn('Practice it', () => go('Practice'))]))
       }
       side.append(el('div', { class: 'panel' }, el('h2', { textContent: title }), el('p', { class: 'soft', textContent: about }), btn('Open lesson', (e) => { body.hidden = !body.hidden; e.currentTarget.textContent = body.hidden ? 'Open lesson' : 'Close lesson'; if (!body.hidden) show() }), body))
     }

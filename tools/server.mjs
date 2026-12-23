@@ -33,9 +33,9 @@ function photos() {
   const commons = load('photos/photos.json', []).map((p) => ({ id: 'c' + p.id, from: 'Commons', src: '/photos/' + p.file, thumb: '/photos/' + p.file, group: p.group, words: p.title, by: p.artist, license: p.license, licenseUrl: p.licenseUrl, page: p.page, hard: p.hard }))
   const unsplash = load('photos/unsplash-candidates.json', []).map((p) => ({ id: 'u' + p.id, from: 'Unsplash', src: p.image, thumb: p.small, group: p.group, words: p.about, by: p.photographer, profile: p.profile + '?' + credit, page: p.page + '?' + credit }))
   const more = load('photos/more.json', []), auto = load('data/auto.json', {})
-  const depth = load('data/depth.json', {}), people = load('data/subjects.json', {})
+  const depth = load('data/depth.json', {}), people = load('data/subjects.json', {}), clothing = load('data/clothing.json', {}), cloth = load('data/clothing-read.json', {})
   const hands = load('data/hands-kept.json', []).map((p) => ({ id: 'h' + p.id, from: 'Unsplash', src: p.image, thumb: p.small, group: p.group, words: p.about, by: p.photographer, profile: p.profile + '?' + credit, page: p.page + '?' + credit, handParts: p.parts }))
-  return [...commons, ...unsplash, ...more, ...hands].map((p) => ({ ...p, status: review[p.id] ?? auto[p.id] ?? ('ch'.includes(p.id[0]) ? 'keep' : 'new'), pose: depth[p.id]?.lm ? depth[p.id] : poses[p.id], vit: readings()[p.id], other: people[p.id] === 'other', parts: p.handParts ?? partReadings()[p.id], handParts: undefined }))
+  return [...commons, ...unsplash, ...more, ...hands].map((p) => ({ ...p, status: review[p.id] ?? auto[p.id] ?? ('ch'.includes(p.id[0]) ? 'keep' : 'new'), pose: depth[p.id]?.lm ? depth[p.id] : poses[p.id], vit: readings()[p.id], other: people[p.id] === 'other', fit: clothing[p.id], cloth: cloth[p.id], parts: p.handParts ?? partReadings()[p.id], handParts: undefined }))
 }
 async function unsplash(url) {
   if (!key) throw new Error('No Unsplash key in .env')
@@ -57,6 +57,8 @@ const api = {
   },
   // Correct a subject tag from the app.
   'POST /api/subject': ({ id, other }) => { if (typeof id !== 'string') throw new Error('Bad tag'); const t = load('data/subjects.json', {}); other ? (t[id] = 'other') : delete t[id]; save('data/subjects.json', t); return { ok: true } },
+  // Correct the clothing guess: true shows the body's shape, false hides it.
+  'POST /api/clothing': ({ id, fit }) => { if (typeof id !== 'string' || typeof fit !== 'boolean') throw new Error('Bad tag'); const t = load('data/clothing.json', {}); t[id] = fit; save('data/clothing.json', t); return { ok: true } },
   'POST /api/pose': ({ id, pose }) => { if (typeof id !== 'string') throw new Error('Bad pose'); poses[id] = pose; save('data/poses.json', poses); return { ok: true } },
   // Unsplash asks to be told when one of its photos is chosen for use.
   'POST /api/used': async ({ id }) => {
